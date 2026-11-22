@@ -33,7 +33,17 @@ for (const repository of repositories.repositories) {
   }
   assert.match(repository.repositoryUrl, /^https:\/\/github\.com\/[a-z0-9-]+\/[a-z0-9_.-]+$/);
   assert.ok(Object.keys(repository).every((key) =>
-    ['id', 'name', 'publisher', 'type', 'repositoryUrl', 'summary'].includes(key)), 'repository index entries only register author repositories');
+    ['id', 'name', 'publisher', 'type', 'repositoryUrl', 'summary', 'publisherKeys'].includes(key)), 'repository index entries only register author repositories');
+  if ('publisherKeys' in repository) {
+    const keys = repository.publisherKeys;
+    assert.ok(Array.isArray(keys) && keys.length <= 8, 'publisherKeys must contain at most eight Ed25519 public keys');
+    assert.equal(new Set(keys).size, keys.length, 'publisherKeys must be unique');
+    for (const key of keys) {
+      assert.ok(typeof key === 'string' && /^[A-Za-z0-9+/]{43}=$/.test(key), 'expected a base64-encoded Ed25519 public key');
+      const raw = Buffer.from(key, 'base64');
+      assert.ok(raw.length === 32 && raw.toString('base64') === key, 'expected a canonical 32-byte Ed25519 public key');
+    }
+  }
   if ('summary' in repository) assert.equal(typeof repository.summary, 'string');
 }
 assert.equal(new Set(repositories.repositories.map((repository) => repository.id)).size, repositories.repositories.length);

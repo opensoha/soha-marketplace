@@ -2,6 +2,8 @@
 
 [English](./README.md)
 
+可执行插件的仓库登记可以包含 `publisherKeys`。每项是为该仓库审核通过的 32 字节 Ed25519 原始公钥，使用标准 Base64 编码。发布制品和版本历史由作者仓管理。
+
 本仓库以静态文件提供官方[插件仓库索引](https://marketplace.opensoha.com/marketplace/repositories.json)。Soha Core 按需读取已登记仓库的 GitHub Release。较早版本的 Soha 继续使用[旧版目录](https://marketplace.opensoha.com/marketplace/index.json)。
 
 仓库索引的源码位于 `site/marketplace/repositories.json`，只登记经过审核的插件仓库。插件作者在自己的仓库管理版本和发布记录，索引本身无需扫描 Release。索引 Schema 由 Soha Contracts 维护，本仓库目前执行基础静态校验。
