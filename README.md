@@ -1,5 +1,7 @@
 # OpenSoha Marketplace
 
+[简体中文](./README-cn.md)
+
 This repository serves the official [repository index](https://marketplace.opensoha.com/marketplace/repositories.json) as static files. Soha Core reads releases from the registered repositories on demand. The legacy [versioned catalog](https://marketplace.opensoha.com/marketplace/index.json) serves earlier Soha versions.
 
 The repository index at `marketplace/repositories.json` lists reviewed plugin repositories. Each plugin repository owns its versions and releases; this index does not scan releases. The canonical repository-index schema is owned by Soha Contracts; until it is available in the published dependency, this repository performs minimal static validation.
