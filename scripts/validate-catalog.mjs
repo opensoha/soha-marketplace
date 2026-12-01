@@ -1,17 +1,20 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 
-const require = createRequire(import.meta.url);
 const validator = new Ajv2020({ allErrors: true, strict: false });
 addFormats(validator);
-const schema = (name) => require(`@opensoha/contracts/plugins/${name}.schema.json`);
-validator.addSchema(schema('companion-pack'));
-const validateManifest = validator.compile(schema('plugin-manifest'));
-const validateIndex = validator.compile(schema('marketplace-catalog'));
+const schema = async (name) => JSON.parse(await readFile(
+  new URL(`./schemas/${name}.schema.json`, import.meta.url),
+));
+validator.addSchema(await schema('companion-pack'));
+const validateManifest = validator.compile(await schema('plugin-manifest'));
+const validateIndex = validator.compile(await schema('marketplace-catalog'));
+const validateRepositories = validator.compile(JSON.parse(await readFile(
+  new URL('./marketplace-repositories.schema.json', import.meta.url),
+)));
 
 function assertSchema(validate, document, label) {
   if (!validate(document)) throw new Error(`${label}: ${validator.errorsText(validate.errors)}`);
@@ -40,6 +43,15 @@ export async function validateCatalog(catalog, readSnapshot = readFile, root) {
   return paths;
 }
 
+export function validateRepositoryIndex(repositories) {
+  for (const repository of repositories.repositories) {
+    const hostname = new URL(repository.repositoryUrl).hostname;
+    assert.ok(repository.sourceType || hostname === 'github.com',
+      `${repository.id}: sourceType is required for non-GitHub repositories`);
+  }
+  assertSchema(validateRepositories, repositories, 'repositories');
+}
+
 export function assertPublishedProvenance(published, candidate) {
   for (const plugin of published.plugins) {
     const next = candidate.plugins.find(({ id }) => id === plugin.id);
@@ -49,6 +61,7 @@ export function assertPublishedProvenance(published, candidate) {
       const label = `${plugin.id}@${release.version}: published provenance may not change`;
       assert.equal(replacement?.metadata?.commitSha, release.metadata.commitSha, label);
       assert.equal(replacement?.metadata?.repository, release.metadata.repository, label);
+      assert.equal(replacement?.metadata?.sourceType, release.metadata.sourceType, label);
     }
   }
 }
@@ -61,10 +74,13 @@ async function validateSnapshot(plugin, version, paths, readSnapshot, root) {
   assert.ok(!paths.has(expectedPath), `${label}: duplicate version`);
   paths.add(expectedPath);
   assert.ok(!version.package && !version.packageUrl, `${label}: executable packages are outside B1`);
-  const { commitSha, repository } = version.metadata ?? {};
-  if (commitSha !== undefined || repository !== undefined) {
+  const { commitSha, repository, sourceType } = version.metadata ?? {};
+  if (commitSha !== undefined || repository !== undefined || sourceType !== undefined) {
     assert.match(commitSha ?? '', /^[0-9a-f]{40}$/, `${label}: expected a full lowercase release commit`);
-    assert.match(repository ?? '', /^https:\/\/github\.com\/[a-z0-9-]+\/[a-z0-9_.-]+$/i, `${label}: expected a GitHub repository URL`);
+    assert.match(repository ?? '', /^https:\/\/[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?(?::[0-9]{1,5})?\/[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?(?:\/[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?)+$/, `${label}: expected an HTTPS repository URL`);
+    if (sourceType !== undefined) {
+      assert.ok(['github', 'gitea', 'gitlab', 'https-descriptor'].includes(sourceType), `${label}: unsupported sourceType`);
+    }
   }
   const bytes = await readSnapshot(root ? new URL(expectedPath, root) : expectedPath);
   const checksum = `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
