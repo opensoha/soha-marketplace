@@ -1,7 +1,28 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { assertPublishedProvenance, validateCatalog } from './validate-catalog.mjs';
+import Ajv2020 from 'ajv/dist/2020.js';
+import addFormats from 'ajv-formats';
+import { assertPublishedProvenance, validateCatalog, validateRepositoryIndex } from './validate-catalog.mjs';
+
+const schemaValidator = new Ajv2020({ allErrors: true, strict: false });
+addFormats(schemaValidator);
+const validateRepositories = schemaValidator.compile(JSON.parse(await readFile(
+  new URL('./marketplace-repositories.schema.json', import.meta.url),
+)));
+
+function repositoryFixture() {
+  return {
+    schemaVersion: 'marketplace.opensoha.io/repositories/v1',
+    sourceId: 'opensoha-official',
+    repositories: [{
+      id: 'example.test', name: 'Example', publisher: 'example', type: 'resource-extension',
+      repositoryUrl: 'https://git.example.com/group/example', sourceType: 'gitea',
+      slots: ['storage.driver'], bundleMode: 'packaged', compatibility: { soha: '>=0.1.17' },
+    }],
+  };
+}
 
 function createFixture() {
   const manifest = {
@@ -45,7 +66,7 @@ test('release provenance requires a full commit', async () => {
 test('release provenance requires a repository and cannot be rewritten', async () => {
   const { catalog, bytes, version } = createFixture();
   version.metadata = { commitSha: 'a'.repeat(40) };
-  await assert.rejects(validateCatalog(catalog, async () => bytes), /expected a GitHub repository URL/);
+  await assert.rejects(validateCatalog(catalog, async () => bytes), /expected an HTTPS repository URL/);
   version.metadata.repository = 'https://github.com/opensoha/example';
   const published = structuredClone(catalog);
   assertPublishedProvenance(published, catalog);
@@ -69,4 +90,23 @@ test('the catalog cannot list a runtime package', async () => {
   const { catalog, version } = createFixture();
   version.packageUrl = 'https://example.com/plugin.tar.gz';
   await assert.rejects(validateCatalog(catalog, () => assert.fail('package must not be read')), /outside B1/);
+});
+
+test('repository metadata accepts Pack 04-A slots, bundleMode, compatibility and sourceType', () => {
+  const repositories = repositoryFixture();
+  assert.ok(validateRepositories(repositories), schemaValidator.errorsText(validateRepositories.errors));
+  repositories.repositories[0].slots = ['unknown.slot'];
+  assert.equal(validateRepositories(repositories), false);
+  repositories.repositories[0].slots = ['storage.driver'];
+  repositories.repositories[0].bundleMode = 'sidecar';
+  assert.equal(validateRepositories(repositories), false);
+  repositories.repositories[0].bundleMode = 'dynamic';
+  repositories.repositories[0].sourceType = 'github';
+  assert.equal(validateRepositories(repositories), false);
+});
+
+test('non-GitHub repository entries require an explicit sourceType', () => {
+  const repositories = repositoryFixture();
+  delete repositories.repositories[0].sourceType;
+  assert.throws(() => validateRepositoryIndex(repositories), /sourceType is required/);
 });

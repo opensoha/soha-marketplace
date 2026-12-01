@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readdir, readFile } from 'node:fs/promises';
-import { assertPublishedProvenance, validateCatalog } from './validate-catalog.mjs';
+import {
+  assertPublishedProvenance,
+  validateCatalog,
+  validateRepositoryIndex,
+} from './validate-catalog.mjs';
 
 const repositoryRoot = new URL('../', import.meta.url);
 const catalogRoot = new URL('site/marketplace/', repositoryRoot);
@@ -24,16 +28,37 @@ const siteFiles = await listFiles(new URL('site/', repositoryRoot));
 const index = JSON.parse(await readFile(new URL('index.json', catalogRoot)));
 const snapshots = await validateCatalog(index, readFile, catalogRoot);
 const repositories = JSON.parse(await readFile(new URL('repositories.json', catalogRoot)));
-assert.equal(repositories.schemaVersion, 'marketplace.opensoha.io/repositories/v1');
+validateRepositoryIndex(repositories);
 assert.equal(repositories.sourceId, 'opensoha-official');
-assert.ok(Array.isArray(repositories.repositories));
 for (const repository of repositories.repositories) {
   for (const field of ['id', 'name', 'publisher', 'type', 'repositoryUrl']) {
     assert.ok(typeof repository[field] === 'string' && repository[field].length > 0, `repository ${field} is required`);
   }
-  assert.match(repository.repositoryUrl, /^https:\/\/github\.com\/[a-z0-9-]+\/[a-z0-9_.-]+$/);
+  const sourceType = repository.sourceType ?? 'github';
+  const url = new URL(repository.repositoryUrl);
+  assert.equal(url.protocol, 'https:', `${repository.id}: repository URL must use HTTPS`);
+  assert.equal(url.username, '', `${repository.id}: repository URL cannot contain credentials`);
+  assert.equal(url.password, '', `${repository.id}: repository URL cannot contain credentials`);
+  assert.equal(url.search, '', `${repository.id}: repository URL cannot contain a query string`);
+  assert.equal(url.hash, '', `${repository.id}: repository URL cannot contain a fragment`);
+  const pathSegments = url.pathname.split('/').filter(Boolean).length;
+  assert.ok(pathSegments >= (sourceType === 'https-descriptor' ? 1 : 2), `${repository.id}: repository URL needs a descriptor or owner/repository path`);
+  if (sourceType === 'github') {
+    assert.equal(url.hostname, 'github.com', `${repository.id}: sourceType github requires github.com`);
+    assert.match(repository.repositoryUrl, /^https:\/\/github\.com\/[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?\/[a-z0-9_.-]{1,100}$/);
+  }
+  assert.ok(['github', 'gitea', 'gitlab', 'https-descriptor'].includes(sourceType), `${repository.id}: unsupported sourceType`);
   assert.ok(Object.keys(repository).every((key) =>
-    ['id', 'name', 'publisher', 'type', 'repositoryUrl', 'summary', 'publisherKeys'].includes(key)), 'repository index entries only register author repositories');
+    ['id', 'name', 'publisher', 'type', 'repositoryUrl', 'sourceType', 'slots', 'bundleMode', 'compatibility', 'summary', 'publisherKeys'].includes(key)), 'repository index entries only register author repositories');
+  if ('slots' in repository) {
+    const slots = ['storage.driver', 'ai.auth-provider', 'observe.signal-provider', 'identity.credential-broker', 'network.proxy-engine'];
+    assert.ok(repository.slots.every((slot) => slots.includes(slot)), `${repository.id}: unsupported capability slot`);
+  }
+  if ('bundleMode' in repository) assert.ok(['dynamic', 'packaged'].includes(repository.bundleMode), `${repository.id}: unsupported bundleMode`);
+  if ('compatibility' in repository) {
+    assert.ok(repository.compatibility && typeof repository.compatibility === 'object', `${repository.id}: compatibility must be an object`);
+    assert.ok(Object.values(repository.compatibility).every((value) => typeof value === 'string'), `${repository.id}: compatibility values must be strings`);
+  }
   if ('publisherKeys' in repository) {
     const keys = repository.publisherKeys;
     assert.ok(Array.isArray(keys) && keys.length <= 8, 'publisherKeys must contain at most eight Ed25519 public keys');

@@ -7,7 +7,18 @@
       "name": "Soha Example Skill Pack",
       "publisher": "OpenSoha",
       "type": "skill-pack",
+      "sourceType": "github",
       "repositoryUrl": "https://github.com/opensoha/soha-plugin-example-skill-pack"
+    },
+    {
+      "id": "opensoha.azure-blob",
+      "name": "Azure Blob Storage",
+      "publisher": "OpenSoha",
+      "type": "resource-extension",
+      "sourceType": "github",
+      "repositoryUrl": "https://github.com/opensoha/soha-plugin-storage-azureblob",
+      "summary": "Use an Azure Blob Storage container as a Soha object storage connection.",
+      "slots": ["storage.driver"]
     }
   ]
 }
